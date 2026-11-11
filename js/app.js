@@ -37,6 +37,12 @@
   let searchProcessingPromise = Promise.resolve();
   let searchResultsQuery = '';
   let searchResults = [];
+  // A deep-link can arrive before the Drive folder has finished loading.
+  // Keep it pending and resolve it from the sgml-library:loaded event.
+  const initialLoadParams = new URLSearchParams(window.location.search);
+  let pendingLoadRequest = initialLoadParams.has('load')
+    ? { hasParam: true, value: initialLoadParams.get('load') || '' }
+    : null;
 
   function escapeHTML(value) {
     return String(value || '').replace(/[&<>"']/g, char => ({
@@ -104,6 +110,123 @@
 
   function normalizedQuery(value) {
     return String(value || '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+  }
+
+  function normalizeRepositoryPath(pathname) {
+    let path = String(pathname || '/').replace(/\/index\.html?$/i, '/');
+    path = path.replace(/\/+$/, '');
+    return path || '/';
+  }
+
+  // GitHub Pages repositories are identified by their path, not their host.
+  // This also supports a custom domain pointing at the same repository.
+  const appRepositoryPath = normalizeRepositoryPath(new URL('.', window.location.href).pathname);
+
+  function isSameRepositoryDestination(url) {
+    return /^https?:$/.test(url.protocol) &&
+      normalizeRepositoryPath(url.pathname) === appRepositoryPath;
+  }
+
+  function findDocumentForLoad(value) {
+    const library = window.SGMLDriveLibrary;
+    const docs = library ? library.getDocuments() : [];
+    const requested = String(value || '').trim();
+    if (!requested) return null;
+
+    // Drive IDs are exact identifiers. Titles and filenames are matched
+    // case-insensitively, with or without their file extension.
+    const byId = docs.find(item => item.id === requested);
+    if (byId) return byId;
+    const title = normalizedQuery(requested);
+    return docs.find(item =>
+      normalizedQuery(item.title) === title || normalizedQuery(item.name) === title
+    ) || null;
+  }
+
+  function clearDocumentSelection() {
+    selectedId = '';
+    currentItem = null;
+    lastRenderToken += 1;
+    readerHeading.textContent = 'Study guides';
+    refreshDocumentButton.hidden = true;
+    refreshDocumentButton.disabled = false;
+    refreshDocumentButton.classList.remove('is-loading');
+    showView('welcome');
+    setStatus('Ready', 'ready');
+    renderList();
+  }
+
+  function processPendingLoadRequest() {
+    if (!pendingLoadRequest) return false;
+    const library = window.SGMLDriveLibrary;
+    const docs = library ? library.getDocuments() : [];
+    if (!docs.length) return false;
+
+    const request = pendingLoadRequest;
+    pendingLoadRequest = null;
+
+    // A blank ?load= means the library's default document (the first item
+    // in the existing sorted list). A missing parameter does the same when
+    // navigating back to the library's base URL.
+    if (!request.hasParam || !String(request.value || '').trim()) {
+      selectDocument(docs[0].id, { fromNavigation: true });
+      return true;
+    }
+
+    const item = findDocumentForLoad(request.value);
+    if (item) {
+      selectDocument(item.id, { fromNavigation: true });
+      return true;
+    }
+
+    clearDocumentSelection();
+    setStatus('Document not found', 'error');
+    setToast(`No document matches "${request.value}"`, 'error', 4500);
+    return true;
+  }
+
+  function updateLoadUrl(item, method = 'pushState') {
+    const url = new URL(window.location.href);
+    url.searchParams.set('load', item.id);
+    const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl && typeof window.history[method] === 'function') {
+      window.history[method](window.history.state, '', nextUrl);
+    }
+  }
+
+  function handleRepositoryDocumentLink(event) {
+    if (event.defaultPrevented) return;
+    if (event.type === 'click' && event.button !== 0) return;
+    if (event.type === 'auxclick' && event.button !== 1) return;
+
+    const target = event.target;
+    const anchor = target && target.closest ? target.closest('a[href]') : null;
+    if (!anchor || anchor.hasAttribute('download')) return;
+
+    let destination;
+    try {
+      destination = new URL(anchor.getAttribute('href') || anchor.href, window.location.href);
+    } catch (_) {
+      return;
+    }
+    if (!isSameRepositoryDestination(destination) || !destination.searchParams.has('load')) return;
+
+    // Treat same-repository links as in-app document navigation even when
+    // the anchor asks for a new tab or the user uses a new-tab click gesture.
+    event.preventDefault();
+    event.stopPropagation();
+    if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
+
+    const nextUrl = `${destination.pathname}${destination.search}${destination.hash}`;
+    const currentUrl = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (nextUrl !== currentUrl) window.history.pushState(window.history.state, '', nextUrl);
+
+    pendingLoadRequest = {
+      hasParam: true,
+      value: destination.searchParams.get('load') || ''
+    };
+    if (!processPendingLoadRequest()) setStatus('Waiting for library', 'loading');
   }
 
   function countOccurrences(haystack, needle) {
@@ -538,6 +661,7 @@
     const library = window.SGMLDriveLibrary;
     const item = library && library.getDocumentById(id);
     if (!item) return;
+    if (!options.fromNavigation && !options.skipHistory) updateLoadUrl(item);
     selectedId = item.id;
     currentItem = item;
     renderList();
@@ -671,9 +795,9 @@
     welcomeButton.addEventListener('click', () => setDrawer(true));
     refreshButton.addEventListener('click', refreshLibrary);
     refreshDocumentButton.addEventListener('click', () => {
-      if (currentItem) selectDocument(currentItem.id, { forceRefresh: true });
+      if (currentItem) selectDocument(currentItem.id, { forceRefresh: true, skipHistory: true });
     });
-    retryButton.addEventListener('click', () => currentItem && selectDocument(currentItem.id));
+    retryButton.addEventListener('click', () => currentItem && selectDocument(currentItem.id, { skipHistory: true }));
     const dismissToastButton = document.getElementById('sgml-toast-dismiss');
     if (dismissToastButton) dismissToastButton.addEventListener('click', hideToast);
     refreshDocumentButton.hidden = true;
@@ -689,13 +813,26 @@
         searchProcessingPromise = processSearchInput(cycleToken);
       }
 
-      // Automatically open the first sorted document after the folder loads.
-      // Keep the current selection on refresh unless that file was removed.
-      if (docs.length && (!selectedId || !library.getDocumentById(selectedId))) {
-        selectDocument(docs[0].id);
+      // Deep links take priority over the legacy first-document behavior.
+      // Otherwise open the first sorted document, and keep a valid selection
+      // when the folder is refreshed.
+      if (!processPendingLoadRequest() && docs.length &&
+          (!selectedId || !library.getDocumentById(selectedId))) {
+        selectDocument(docs[0].id, { fromNavigation: true });
       }
     });
     document.addEventListener('sgml-library:item-updated', renderList);
+
+    document.addEventListener('click', handleRepositoryDocumentLink, true);
+    document.addEventListener('auxclick', handleRepositoryDocumentLink, true);
+    window.addEventListener('popstate', () => {
+      const params = new URLSearchParams(window.location.search);
+      pendingLoadRequest = {
+        hasParam: params.has('load'),
+        value: params.get('load') || ''
+      };
+      if (!processPendingLoadRequest()) setStatus('Waiting for library', 'loading');
+    });
 
     try {
       setStatus('Connecting', 'loading');

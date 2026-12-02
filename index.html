@@ -7,8 +7,8 @@
   <meta name="description" content="A basic SGML study guide library and reader.">
   <title>Library</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64' fill='none' stroke='%23111' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M32 14C26 10 18 9 10 11V39C18 37 26 38 32 42Z'/%3E%3Cpath d='M32 14C38 10 46 9 54 11V39C46 37 38 38 32 42Z'/%3E%3Cpath d='M32 14V42'/%3E%3Cpath d='M16 20C20 19 24 19 27 21M16 27C20 26 24 26 27 28'/%3E%3Cpath d='M37 21C40 19 44 19 48 20M37 28C40 26 44 26 48 27'/%3E%3Cpath d='M12 48H52'/%3E%3Cpath d='M16 54H48'/%3E%3C/svg%3E">
-  <link rel="preconnect" href="https://githubraw.com" crossorigin>
-  <link rel="stylesheet" href="https://githubraw.com/cardhollow/sgml/main/style.css" data-sgml-upstream="style.css">
+  <!-- Version-matched SGML runtime snapshot; synchronized with SGML Viewer 13.5. -->
+  <link rel="stylesheet" href="./vendor/sgml/style.css?v=13.5-library-sync-1" data-sgml-upstream="style.css">
   <link id="app-styles" rel="stylesheet" href="./style.css">
 </head>
 <body>
@@ -117,19 +117,23 @@
       startup: { typeset: false }
     };
   </script>
-  <!-- Upstream SGML runtime: real static script imports, in dependency order.
-       githubraw serves the current main-branch files directly. These are not
-       local renderer or converter copies. -->
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/tex-chtml.js" data-sgml-upstream="tex-chtml.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/marked.js" data-sgml-upstream="marked.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/js/editor-language.js" data-sgml-upstream="js/editor-language.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/js/app-state.js" data-sgml-upstream="js/app-state.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/js/sgml-renderer.js" data-sgml-upstream="js/sgml-renderer.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/js/file-converter.js" data-sgml-upstream="js/file-converter.js"></script>
-  <script defer src="https://githubraw.com/cardhollow/sgml/main/js/sgml-icons.js" data-sgml-upstream="js/file-converter.js"></script>
+  <!-- SGML Viewer 13.5 runtime snapshot. Keep this order aligned with SGML's index.html. -->
+  <script defer src="./vendor/sgml/tex-chtml.js?v=13.5-library-sync-1" data-sgml-upstream="tex-chtml.js"></script>
+  <script defer src="./vendor/sgml/marked.js?v=13.5-library-sync-1" data-sgml-upstream="marked.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-icons.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-icons.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-tagscan.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-tagscan.js"></script>
+  <script defer src="./vendor/sgml/js/editor-language.js?v=13.5-library-sync-1" data-sgml-upstream="js/editor-language.js"></script>
+  <script defer src="./vendor/sgml/js/app-state.js?v=13.5-library-sync-1" data-sgml-upstream="js/app-state.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-extensions.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-extensions.js"></script>
+  <script defer src="./vendor/sgml/js/vector-sgml.js?v=13.5-library-sync-1" data-sgml-upstream="js/vector-sgml.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-graphs.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-graphs.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-renderer.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-renderer.js"></script>
+  <script defer src="./vendor/sgml/js/sgml-bookmarks.js?v=13.5-library-sync-1" data-sgml-upstream="js/sgml-bookmarks.js"></script>
+  <script defer src="./vendor/sgml/js/file-converter.js?v=13.5-library-sync-1" data-sgml-upstream="js/file-converter.js"></script>
+  <script defer src="./vendor/sgml/js/focus-center.js?v=13.5-library-sync-1" data-sgml-upstream="js/focus-center.js"></script>
 
   <!-- Local adapter/UI code runs only after every upstream defer script above. -->
-  <script defer src="./js/upstream-runtime.js?v=20261105-static-imports-1"></script>
+  <script defer src="./js/upstream-runtime.js?v=13.5-library-sync-1"></script>
   <script defer src="./js/sgml-document-fetcher.js?v=20261105-static-imports-1"></script>
   <script defer src="./js/search-indexer.js?v=20261105-worker-search-v4"></script>
   <script defer src="./js/drive-library.js?v=20261105-worker-search-v4"></script>

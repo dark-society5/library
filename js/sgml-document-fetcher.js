@@ -1,6 +1,6 @@
 /*
  * Google Drive importer adapter. Document bytes are passed directly to the
- * live upstream SGMLFileConverter; its returned content is not rewritten.
+ * embedded viewer's SGMLFileConverter; its returned content is not rewritten.
  */
 (() => {
   'use strict';
@@ -26,25 +26,31 @@
     const id = getGoogleDriveFileId(fileId);
     if (!id) throw new Error('The selected Google Drive item does not contain a valid file ID.');
 
-    if (!window.SGMLFileConverter || typeof window.SGMLFileConverter.convertResponse !== 'function') {
-      throw new Error('The live GitHub SGML converter is unavailable. Wait for the upstream runtime to finish loading.');
+    // The converter is the embedded viewer's own SGMLFileConverter.
+    const runtime = window.SGMLRuntime;
+    if (!runtime || !runtime.isReady()) {
+      throw new Error('The embedded SGML viewer is still starting. Try again in a moment.');
     }
+    const converter = runtime.converter;
 
     let sourceUrl = DRIVE_DOWNLOAD_BASE + encodeURIComponent(id);
     if (resourceKey) sourceUrl += '&resourcekey=' + encodeURIComponent(resourceKey);
 
-    const response = await fetch(sourceUrl, { cache: 'no-cache' });
+    // Fetch through the viewer's own window so the Response and its
+    // ArrayBuffers belong to the same JavaScript realm as the converter
+    // (it checks `instanceof ArrayBuffer`, which fails across windows).
+    const response = await runtime.window.fetch(sourceUrl, { cache: 'no-cache' });
     if (!response.ok) throw new Error('SGML Drive fetch failed (HTTP ' + response.status + ').');
 
-    // Match the upstream site's processURLCommands() route: same proxy URL,
+    // Match the viewer's processURLCommands() route: same proxy URL,
     // same Response-based converter, and the original converted HTML is kept.
-    const converted = await window.SGMLFileConverter.convertResponse(
+    const converted = await converter.convertResponse(
       response,
       String(fileName || 'Imported document')
     );
 
     if (!String(converted.content || '').trim()) {
-      throw new Error('The upstream SGML converter returned no renderable content.');
+      throw new Error('The SGML converter returned no renderable content.');
     }
 
     return {

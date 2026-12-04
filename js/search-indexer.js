@@ -43,7 +43,7 @@
   function startWorker() {
     if (worker || workerFailed || typeof Worker === 'undefined') return worker;
     try {
-      worker = new Worker(new URL('./search-index-worker.js?v=20261105-worker-search-v4', document.baseURI));
+      worker = new Worker(new URL('./js/search-index-worker.js?v=20261204-embed-1', document.baseURI));
       worker.addEventListener('message', event => {
         const data = event.data || {};
         const resolve = pending.get(data.id);

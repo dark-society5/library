@@ -136,19 +136,64 @@
     return result;
   }
 
+  // The folder page has no CORS headers, so it is read through a CORS proxy.
+  // All routes are tried at the same time; the first one that returns a
+  // readable listing wins and the rest are cancelled. Each has a timeout, so a
+  // stalled proxy can never leave the library "loading" forever.
+  const FOLDER_TIMEOUT_MS = 12000;
+  const FOLDER_TARGET = 'https://drive.google.com/embeddedfolderview?id=' + encodeURIComponent(DRIVE_FOLDER_ID);
+  const FOLDER_ROUTES = [
+    FOLDER_URL,
+    'https://corsproxy.io/?url=' + encodeURIComponent(FOLDER_TARGET),
+    'https://api.allorigins.win/raw?url=' + encodeURIComponent(FOLDER_TARGET),
+    FOLDER_TARGET
+  ];
+  const FOLDER_CACHE_KEY = 'sgml-library-folder-v1';
+
+  function readFolderCache() {
+    try {
+      const rows = JSON.parse(localStorage.getItem(FOLDER_CACHE_KEY) || '[]');
+      return Array.isArray(rows) ? rows.filter(row => Array.isArray(row) && row[0]).map(row => makeDocument(row[0], row[1], row[2], row[3])) : [];
+    } catch (_) { return []; }
+  }
+
+  function writeFolderCache(items) {
+    try {
+      localStorage.setItem(FOLDER_CACHE_KEY, JSON.stringify(items.map(item => [item.id, item.name, item.sourceUrl, item.resourceKey])));
+    } catch (_) {}
+  }
+
+  async function fetchFolderRoute(url, controller) {
+    const timer = setTimeout(() => controller.abort(), FOLDER_TIMEOUT_MS);
+    try {
+      const response = await fetch(url, { cache: 'no-cache', signal: controller.signal });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const items = parseFolderListing(await response.text());
+      if (!items.length) throw new Error('no files found in the response');
+      return items;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   async function fetchFolderListing() {
-    // Folder enumeration is intentionally its own fetcher. The SGML file
-    // importer is used later, only after a document is selected.
-    const response = await fetch(FOLDER_URL, { cache: 'no-cache' });
-    if (!response.ok) {
-      throw new Error('Could not fetch the Google Drive folder (HTTP ' + response.status + ').');
+    // Folder enumeration is intentionally its own fetcher. The viewer opens a
+    // file later, only after a document is selected.
+    const controllers = FOLDER_ROUTES.map(() => new AbortController());
+    try {
+      const items = await Promise.any(FOLDER_ROUTES.map((url, index) =>
+        fetchFolderRoute(url, controllers[index]).then(result => {
+          controllers.forEach((controller, other) => { if (other !== index) controller.abort(); });
+          return result;
+        })
+      ));
+      writeFolderCache(items);
+      return items;
+    } catch (error) {
+      const reasons = (error && error.errors ? error.errors : [error]).map(item => String(item && item.message || item));
+      console.warn('[SGML Library] Folder routes failed:', reasons);
+      throw new Error('Could not read the Google Drive folder (' + reasons[0] + '). Check your connection and that the folder is shared as Anyone with the link — Viewer.');
     }
-    const html = await response.text();
-    const items = parseFolderListing(html);
-    if (!items.length) {
-      throw new Error('Drive returned the folder page, but no .flip-entry files could be read. Check that the folder is shared as Anyone with the link — Viewer.');
-    }
-    return items;
   }
 
   function applyCachedContent(item, cached) {
@@ -247,7 +292,21 @@
     if (activeRefresh) return activeRefresh;
     activeRefresh = (async () => {
       lastError = '';
-      const refreshed = await fetchFolderListing();
+      if (!documents.length) {
+        // Show the last known listing right away while the network answers.
+        const cached = readFolderCache();
+        if (cached.length) {
+          documents = cached;
+          document.dispatchEvent(new CustomEvent('sgml-library:loaded', { detail: { documents } }));
+        }
+      }
+      let refreshed;
+      try {
+        refreshed = await fetchFolderListing();
+      } catch (error) {
+        if (documents.length) { lastError = String(error && error.message || error); return documents; }
+        throw error;
+      }
       // Reattach the session cache to fresh folder metadata without re-downloading.
       documents = refreshed.map(item => {
         const cached = sessionContentCache.get(item.id);

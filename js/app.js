@@ -44,14 +44,6 @@
     ? { hasParam: true, value: initialLoadParams.get('load') || '' }
     : null;
 
-  // The rendered document lives in the embedded SGML viewer (same-origin
-  // iframe). Everything that touches the rendered DOM goes through here.
-  function viewer() {
-    const runtime = window.SGMLRuntime;
-    if (!runtime || !runtime.isReady()) return null;
-    return { win: runtime.window, doc: runtime.document, root: runtime.output };
-  }
-
   function escapeHTML(value) {
     return String(value || '').replace(/[&<>"']/g, char => ({
       '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -237,19 +229,6 @@
     if (!processPendingLoadRequest()) setStatus('Waiting for library', 'loading');
   }
 
-  function handleExternalViewerLink(event) {
-    if (event.defaultPrevented || event.button !== 0) return;
-    const anchor = event.target && event.target.closest ? event.target.closest('a[href]') : null;
-    if (!anchor || anchor.hasAttribute('download')) return;
-    const raw = anchor.getAttribute('href') || '';
-    if (!raw || raw.startsWith('#') || /^(javascript|blob|data):/i.test(raw)) return;
-    let destination;
-    try { destination = new URL(anchor.href); } catch (_) { return; }
-    if (!/^https?:$/.test(destination.protocol)) return;
-    event.preventDefault();
-    window.open(destination.href, '_blank', 'noopener');
-  }
-
   function countOccurrences(haystack, needle) {
     if (!haystack || !needle) return 0;
     let count = 0;
@@ -283,196 +262,10 @@
     }).filter(Boolean);
   }
 
-  function clearSearchHighlights(rootOverride) {
-    const view = viewer();
-    if (!view) return;
-    const win = view.win;
-    const doc = view.doc;
-    const root = rootOverride || view.root;
-    // Prefer the browser's CSS Custom Highlight API: it paints ranges without
-    // rewriting the rendered SGML DOM. Remove both app-owned highlight layers.
-    if (win.CSS && win.CSS.highlights) {
-      win.CSS.highlights.delete('sgml-search-hit');
-      win.CSS.highlights.delete('sgml-search-current');
-    }
-    if (!root) return;
-    const selection = win.getSelection && win.getSelection();
-    if (selection && selection.rangeCount && root.contains(selection.anchorNode)) {
-      selection.removeAllRanges();
-    }
-    root.querySelectorAll('mark.sgml-search-hit').forEach(mark => {
-      const parent = mark.parentNode;
-      if (!parent) return;
-      parent.replaceChild(doc.createTextNode(mark.textContent || ''), mark);
-      parent.normalize();
-    });
-  }
-
-  // Highlight each rendered occurrence and use the browser's native
-  // Selection/Range API for the active result, so the first hit is selected
-  // and the reader scrolls to it. Modern browsers use CSS Custom Highlights
-  // to avoid rewriting the upstream renderer's DOM.
-  function applySearchHighlights(query, requestedIndex = 0) {
-    const view = viewer();
-    if (!view || !view.root || !query) return { count: 0, activeIndex: -1 };
-    const { win, doc, root } = view;
-    clearSearchHighlights(root);
-
-    const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-      acceptNode(node) {
-        if (!node.nodeValue || !node.nodeValue.length) return NodeFilter.FILTER_REJECT;
-        const parent = node.parentElement;
-        if (parent && parent.closest('script, style, noscript, template, textarea, input, select, button')) {
-          return NodeFilter.FILTER_REJECT;
-        }
-        return NodeFilter.FILTER_ACCEPT;
-      }
-    });
-    const textNodes = [];
-    while (walker.nextNode()) textNodes.push(walker.currentNode);
-    if (!textNodes.length) return { count: 0, activeIndex: -1 };
-
-    // Flatten visible text while retaining a character-to-node map. This lets
-    // a phrase match even when SGML formatting split it across inline tags.
-    let flatText = '';
-    const startMap = [];
-    const endMap = [];
-    textNodes.forEach((node, nodeIndex) => {
-      const value = node.nodeValue;
-      for (let offset = 0; offset < value.length;) {
-        const character = String.fromCodePoint(value.codePointAt(offset));
-        const endOffset = offset + character.length;
-        const startPoint = { nodeIndex, offset };
-        const endPoint = { nodeIndex, offset: endOffset };
-        if (/\s/.test(character)) {
-          if (flatText.endsWith(' ')) {
-            endMap[endMap.length - 1] = endPoint;
-          } else {
-            flatText += ' ';
-            startMap.push(startPoint);
-            endMap.push(endPoint);
-          }
-        } else {
-          const lowered = character.toLocaleLowerCase();
-          for (let index = 0; index < lowered.length; index += 1) {
-            flatText += lowered[index];
-            startMap.push(startPoint);
-            endMap.push(endPoint);
-          }
-        }
-        offset = endOffset;
-      }
-    });
-
-    const hits = [];
-    let searchOffset = 0;
-    let found;
-    while ((found = flatText.indexOf(query, searchOffset)) !== -1) {
-      const firstPoint = startMap[found];
-      const lastPoint = endMap[found + query.length - 1];
-      if (firstPoint && lastPoint) {
-        hits.push({
-          startNode: firstPoint.nodeIndex,
-          endNode: lastPoint.nodeIndex,
-          startOffset: firstPoint.offset,
-          endOffset: lastPoint.offset,
-          parts: []
-        });
-      }
-      searchOffset = found + Math.max(query.length, 1);
-    }
-    if (!hits.length) return { count: 0, activeIndex: -1 };
-
-    // Modern browsers can highlight Range objects directly. This avoids
-    // inserting hundreds of <mark> nodes into the upstream-rendered DOM.
-    if (win.CSS && win.CSS.highlights && typeof win.Highlight === 'function') {
-      const ranges = hits.map(hit => {
-        const startNode = textNodes[hit.startNode];
-        const endNode = textNodes[hit.endNode];
-        if (!startNode || !endNode) return null;
-        try {
-          const range = doc.createRange();
-          range.setStart(startNode, hit.startOffset);
-          range.setEnd(endNode, hit.endOffset);
-          return range;
-        } catch (_) { return null; }
-      }).filter(Boolean);
-      if (!ranges.length) return { count: 0, activeIndex: -1 };
-      const activeIndex = ((requestedIndex % ranges.length) + ranges.length) % ranges.length;
-      win.CSS.highlights.set('sgml-search-hit', new win.Highlight(...ranges));
-      win.CSS.highlights.set('sgml-search-current', new win.Highlight(ranges[activeIndex]));
-      const selection = win.getSelection && win.getSelection();
-      if (selection) {
-        selection.removeAllRanges();
-        selection.addRange(ranges[activeIndex].cloneRange());
-      }
-      const anchor = ranges[activeIndex].startContainer;
-      const anchorElement = anchor.nodeType === Node.ELEMENT_NODE ? anchor : anchor.parentElement;
-      if (anchorElement && typeof anchorElement.scrollIntoView === 'function') {
-        anchorElement.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-      }
-      setStatus(`${activeIndex + 1} of ${ranges.length} matches`, 'ready');
-      return { count: ranges.length, activeIndex };
-    }
-
-    // Legacy fallback for browsers without CSS Custom Highlight support.
-    const segmentsByNode = textNodes.map(() => []);
-    hits.forEach((hit, hitIndex) => {
-      for (let nodeIndex = hit.startNode; nodeIndex <= hit.endNode; nodeIndex += 1) {
-        const startOffset = nodeIndex === hit.startNode ? hit.startOffset : 0;
-        const endOffset = nodeIndex === hit.endNode ? hit.endOffset : textNodes[nodeIndex].nodeValue.length;
-        if (endOffset > startOffset) segmentsByNode[nodeIndex].push({ startOffset, endOffset, hitIndex });
-      }
-    });
-
-    segmentsByNode.forEach((segments, nodeIndex) => {
-      if (!segments.length) return;
-      const node = textNodes[nodeIndex];
-      if (!node.parentNode) return;
-      segments.sort((a, b) => a.startOffset - b.startOffset);
-      const original = node.nodeValue;
-      const fragment = doc.createDocumentFragment();
-      let previous = 0;
-      segments.forEach(segment => {
-        const startOffset = Math.max(segment.startOffset, previous);
-        if (segment.endOffset <= startOffset) return;
-        if (startOffset > previous) fragment.append(doc.createTextNode(original.slice(previous, startOffset)));
-        const mark = doc.createElement('mark');
-        mark.className = 'sgml-search-hit';
-        mark.dataset.searchMatch = String(segment.hitIndex);
-        mark.textContent = original.slice(startOffset, segment.endOffset);
-        hits[segment.hitIndex].parts.push(mark);
-        fragment.append(mark);
-        previous = segment.endOffset;
-      });
-      if (previous < original.length) fragment.append(doc.createTextNode(original.slice(previous)));
-      node.parentNode.replaceChild(fragment, node);
-    });
-
-    const validHits = hits.filter(hit => hit.parts.length);
-    if (!validHits.length) return { count: 0, activeIndex: -1 };
-    const activeIndex = ((requestedIndex % validHits.length) + validHits.length) % validHits.length;
-    validHits.forEach((hit, index) => {
-      hit.parts.forEach(mark => mark.classList.toggle('is-current', index === activeIndex));
-    });
-
-    const activeParts = validHits[activeIndex].parts;
-    const selection = win.getSelection && win.getSelection();
-    if (selection && activeParts.length) {
-      const firstText = activeParts[0].firstChild;
-      const lastText = activeParts[activeParts.length - 1].firstChild;
-      if (firstText && lastText) {
-        const range = doc.createRange();
-        range.setStart(firstText, 0);
-        range.setEnd(lastText, lastText.length);
-        selection.removeAllRanges();
-        selection.addRange(range);
-      }
-      activeParts[0].scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'smooth' });
-    }
-    setStatus(`${activeIndex + 1} of ${validHits.length} matches`, 'ready');
-    return { count: validHits.length, activeIndex };
-  }
+  // The document is drawn by the hosted viewer in a cross-origin iframe, so
+  // the library cannot read or mark its text. Search matches document titles.
+  function clearSearchHighlights() {}
+  function applySearchHighlights() { return { count: 0, activeIndex: -1 }; }
 
   function updateSearchCursor(query, itemId, activeIndex, matchCount) {
     searchCursor = {
@@ -698,47 +491,18 @@
     refreshDocumentButton.classList.add('is-loading');
     clearSearchHighlights();
     showView('loading');
-    loadingDetail.textContent = `Downloading ${item.extension.toUpperCase() || 'document'} by Drive ID ${item.id}…`;
+    loadingDetail.textContent = 'Starting the SGML viewer…';
     setStatus('Loading', 'loading');
     if (!options.fromSearch) setDrawer(false);
 
     const token = ++lastRenderToken;
     try {
-      if (options.forceRefresh) await library.refreshDocument(item.id);
-      else await library.loadDocument(item);
-      if (token !== lastRenderToken) return;
-      if (!item.content.trim()) throw new Error('This document contains no renderable content.');
-      loadingDetail.textContent = 'Rendering SGML…';
+      loadingDetail.textContent = 'Opening in the SGML viewer…';
       showView('loading');
-      // Let the browser paint the loading state before the upstream renderer
-      // performs its synchronous DOM work.
-      await waitForUiPaint();
+      await window.SGMLRuntime.show(item, { force: Boolean(options.forceRefresh) });
       if (token !== lastRenderToken) return;
       showView('render');
-      // The embedded viewer draws the document and shows its own loading screen.
-      await window.SGMLRuntime.render(item.content);
-      if (token !== lastRenderToken) return;
-      const activeQuery = normalizedQuery(search.value);
-      if (activeQuery) {
-        const targetsNow = await getSearchTargets(activeQuery);
-        if (token !== lastRenderToken) return;
-        if (activeQuery !== normalizedQuery(search.value)) {
-          setStatus('Rendered', 'ready');
-        } else {
-          setCachedSearchResults(activeQuery, targetsNow);
-          if (targetsNow.some(target => target.id === item.id)) {
-            const requestedIndex = options.searchQuery === activeQuery ? (options.matchIndex || 0) : 0;
-            const result = applySearchHighlights(activeQuery, requestedIndex);
-            updateSearchCursor(activeQuery, item.id, result.activeIndex, result.count);
-            setStatus(result.count ? `${result.activeIndex + 1} of ${result.count} matches` : 'Rendered', 'ready');
-          } else {
-            clearSearchHighlights();
-            setStatus(targetsNow.length ? 'Search updated' : 'No matches', 'ready');
-          }
-        }
-      } else {
-        setStatus('Rendered', 'ready');
-      }
+      setStatus('Rendered', 'ready');
       renderList();
     } catch (error) {
       if (token !== lastRenderToken) return;
@@ -810,7 +574,7 @@
   function setUpstreamFailure(error) {
     const message = String(error && error.message || error);
     showView('error');
-    errorMessage.textContent = 'The embedded SGML viewer could not be started. ' + message;
+    errorMessage.textContent = 'The SGML viewer could not be opened. ' + message;
     readerHeading.textContent = 'SGML viewer unavailable';
     setStatus('Viewer unavailable', 'error');
     count.textContent = 'Renderer unavailable';
@@ -854,13 +618,6 @@
 
     document.addEventListener('click', handleRepositoryDocumentLink, true);
     document.addEventListener('auxclick', handleRepositoryDocumentLink, true);
-    // Links inside the embedded viewer: library links navigate in-app, other
-    // web links open in a new tab instead of replacing the document frame.
-    window.SGMLRuntime.onViewerDocument(viewerDocument => {
-      viewerDocument.addEventListener('click', handleRepositoryDocumentLink, true);
-      viewerDocument.addEventListener('auxclick', handleRepositoryDocumentLink, true);
-      viewerDocument.addEventListener('click', handleExternalViewerLink);
-    });
     window.addEventListener('popstate', () => {
       const params = new URLSearchParams(window.location.search);
       pendingLoadRequest = {

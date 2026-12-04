@@ -33,9 +33,9 @@
       </div>
 
       <form id="document-search-form" class="library-search-wrap" role="search" aria-label="Search study guides">
-        <label class="sr-only" for="document-search">Search document titles and loaded contents</label>
+        <label class="sr-only" for="document-search">Search document titles</label>
         <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"></circle><path d="m16 16 4.2 4.2"></path></svg>
-        <input id="document-search" type="search" placeholder="Search titles and loaded contents" autocomplete="off" spellcheck="false" enterkeyhint="go">
+        <input id="document-search" type="search" placeholder="Search titles" autocomplete="off" spellcheck="false" enterkeyhint="go">
         <button id="document-search-go" class="search-go-button" type="submit" aria-label="Go to next search match">Go</button>
       </form>
 
@@ -108,11 +108,10 @@
     </div>
   </div>
 
-  <!-- The SGML runtime is the embedded viewer (./sgml/embed/), started by upstream-runtime.js. -->
-  <script defer src="./js/upstream-runtime.js?v=20261204-embed-1"></script>
-  <script defer src="./js/sgml-document-fetcher.js?v=20261204-embed-1"></script>
-  <script defer src="./js/search-indexer.js?v=20261204-embed-1"></script>
-  <script defer src="./js/drive-library.js?v=20261204-embed-1"></script>
-  <script defer src="./js/app.js?v=20261204-embed-1"></script>
+  <!-- Documents are shown by the hosted SGML viewer embed (see js/embed-runtime.js). -->
+  <script defer src="./js/embed-runtime.js?v=20261204-embed-2"></script>
+  <script defer src="./js/search-indexer.js?v=20261204-embed-2"></script>
+  <script defer src="./js/drive-library.js?v=20261204-embed-2"></script>
+  <script defer src="./js/app.js?v=20261204-embed-2"></script>
 </body>
 </html>
